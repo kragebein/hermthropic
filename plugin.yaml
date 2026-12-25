@@ -1,0 +1,9 @@
+name: hermthropic
+version: 0.1.0
+description: "Unofficial Claude-inspired look and layout for Hermes Desktop: flat palette, serif replies, a short sidebar, and a Projects page with a page for each project."
+author: "Nevermore Team I, C, G"
+license: MIT
+requires_hermes: ">=1.0.3"
+capabilities: []
+hooks: []
+middleware: []
