@@ -27,6 +27,8 @@ Then switch it on in Hermes Desktop under **Capabilities > Plugins**. It selects
 
 **Use the classic layout for the full look.** In Hermes' redesigned layout you get the palette and the Projects page only.
 
+**In the browser:** the look also works in the official Hermes Webapp (tested in Chrome on Linux). Choosing or opening folders and saving project instructions from the Projects page need the desktop app for now. To make a project in the browser, use Hermes' own **New project** button in the sidebar.
+
 Needs Hermes 1.0.3 or newer. Built and tested on Linux with Hermes 1.1.0; macOS and Windows are untested.
 
 ## What it touches
