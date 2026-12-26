@@ -40,7 +40,7 @@ import { useEffect, useRef, useState } from 'react'
 import { jsx, jsxs } from 'react/jsx-runtime'
 
 const ID = 'hermthropic'
-const VERSION = '0.1.0'
+const VERSION = '0.2.0'
 const PROJECTS_PATH = '/projects'
 const PAGE = 25
 
@@ -404,6 +404,12 @@ button.ht-row:hover .ht-title { text-decoration: underline; text-underline-offse
 .ht-under { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px 0; font-size: 13px; line-height: 20px; }
 .ht-under button { display: flex; align-items: center; gap: 4px; min-width: 0; border: 0; padding: 0; background: none; color: inherit; cursor: pointer; }
 .ht-form { display: grid; gap: 14px; }
+.ht-folders { display: grid; align-content: start; height: min(320px, 45vh); overflow-y: auto; margin: 0 -8px; }
+.ht-folders > button { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.ht-folders > button:hover { background: var(--ui-control-hover-background); }
+.ht-folders > button:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
+.ht-folders > input { margin: 4px 8px; width: auto; }
+.ht-folders > .ht-dim { padding-inline: 8px !important; }
 .ht-form label { display: grid; gap: 6px; font-size: 13px; }
 .ht-page :is(button, input, textarea):focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
 .ht-box textarea:focus-visible, .ht-search input:focus-visible { outline: none; }
@@ -516,6 +522,174 @@ const openOnClick = project => ({
 const IMAGE = /\.(?:png|jpe?g|gif|webp|bmp)$/i
 const baseName = path => path.split(/[\\/]/).pop()
 
+// ── Browser Webapp ───────────────────────────────────────────────────────────
+// A web page has no native folder dialog, file manager or direct file writes, so there the
+// folder buttons use FolderDialog and saves go through the server Hermes runs on.
+
+const inBrowser = () => document.documentElement.dataset.hermesDesktopHost === 'browser'
+
+// Name the connection: without it the request goes to the machine serving the page, not the project's.
+const server = (path, body) => window.hermesDesktop.api({ body, connectionId: host.state.connectionId.get(), method: body ? 'POST' : 'GET', path, profile: profileNow() })
+
+const saveText = (path, content) => inBrowser() ? server('/api/fs/write-text', { content, path }) : window.hermesDesktop.writeTextFile(path, content)
+
+const parentOf = path => {
+  const up = path.replace(/[\\/]+$/, '').replace(/[^\\/]+$/, '')
+
+  return up.length > 1 && !/^[A-Za-z]:[\\/]$/.test(up) ? up.slice(0, -1) : up || path
+}
+const joinPath = (folder, name) => {
+  const slash = folder.includes('\\') ? '\\' : '/'
+
+  return folder.endsWith(slash) ? folder + name : folder + slash + name
+}
+
+/** Returns [pick, dialog]: pick({ title }) resolves to a folder path or undefined; render dialog somewhere. */
+function useFolderPicker() {
+  const [ask, setAsk] = useState(null)
+
+  const pick = async ({ title }) => {
+    if (!inBrowser()) {
+      return (await window.hermesDesktop.selectPaths({ directories: true, title }))?.[0]
+    }
+
+    return new Promise(resolve => setAsk({ resolve, title }))
+  }
+
+  const close = path => {
+    ask.resolve(path)
+    setAsk(null)
+  }
+
+  return [pick, ask && jsx(FolderDialog, { key: 'folders', onClose: close, title: ask.title })]
+}
+
+/** Without `root` it chooses a folder. With `root` it shows that folder, and clicking a file downloads it. */
+function FolderDialog({ onClose, root, title }) {
+  const [path, setPath] = useState(root ?? '')
+  const [rows, setRows] = useState(null)
+  const [problem, setProblem] = useState('')
+  const [naming, setNaming] = useState(null) // null: not making a folder
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    let live = true
+
+    const load = async () => {
+      if (!path) {
+        const { cwd } = await server('/api/fs/default-cwd').catch(() => ({}))
+
+        return live && setPath(cwd || '/')
+      }
+
+      setRows(null)
+      setProblem('')
+
+      const { entries = [], error } = await window.hermesDesktop.readDir(path)
+
+      if (error) {
+        throw new Error(error)
+      }
+
+      // Hidden folders last.
+      const shown = entries.filter(entry => root || entry.isDirectory)
+      live && setRows([...shown.filter(entry => !entry.name.startsWith('.')), ...shown.filter(entry => entry.name.startsWith('.'))])
+    }
+
+    load().catch(() => live && setProblem('This folder could not be opened.'))
+
+    return () => {
+      live = false
+    }
+  }, [path])
+
+  const go = next => {
+    setNaming(null)
+    setPath(next)
+  }
+
+  const make = async () => {
+    const name = naming.trim()
+
+    if (busy || !name || name === '.' || name === '..' || /[\\/]/.test(name)) {
+      return
+    }
+
+    setBusy(true)
+
+    try {
+      const target = joinPath(path, name)
+      await server('/api/files/mkdir', { path: target })
+      go(target)
+    } catch (error) {
+      fail(error, 'Could not make the folder')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const download = entry => window.hermesDesktop
+    .saveGatewayFile({ connectionId: host.state.connectionId.get(), path: entry.path, profile: profileNow(), suggestedName: entry.name })
+    .catch(error => fail(error, `Could not download ${entry.name}`))
+
+  const atTop = !path || path === root || parentOf(path) === path
+
+  return jsx(Dialog, {
+    onOpenChange: open => !open && onClose(),
+    open: true,
+    children: jsxs(DialogContent, {
+      children: [
+        jsxs(DialogHeader, {
+          children: [
+            jsx(DialogTitle, { children: title }),
+            jsx(DialogDescription, { style: { overflowWrap: 'anywhere' }, children: !path ? 'Loading…' : root ? `${path}. Click a file to download it.` : path })
+          ]
+        }),
+        jsxs('div', {
+          className: 'ht-folders',
+          children: [
+            !atTop && jsxs('button', { onClick: () => go(parentOf(path)), type: 'button', children: [jsx('span', { style: { display: 'grid', transform: 'rotate(180deg)' }, children: jsx(Icon, { name: 'chevron', size: 16 }) }), 'Up one folder'] }),
+            naming !== null && jsx(Input, {
+              'aria-label': 'New folder name',
+              autoFocus: true,
+              disabled: busy,
+              onChange: e => setNaming(e.target.value),
+              onKeyDown: event => {
+                if (event.key === 'Enter' && !isImeComposing(event)) {
+                  event.preventDefault()
+                  void make()
+                }
+              },
+              placeholder: 'New folder name, then Enter',
+              value: naming
+            }),
+            problem && jsx(Dim, { children: problem }),
+            !problem && !rows && jsx(Dim, { children: 'Loading…' }),
+            rows && !rows.length && jsx(Dim, { children: root ? 'This folder is empty.' : 'No folders in here.' }),
+            rows?.map(entry =>
+              jsxs('button', {
+                onClick: () => entry.isDirectory ? go(entry.path) : download(entry),
+                title: entry.isDirectory ? entry.path : `Download ${entry.name}`,
+                type: 'button',
+                children: [jsx(Icon, { name: entry.isDirectory ? 'projects' : 'files', size: 16 }), jsx('span', { className: 'ht-title', children: entry.name })]
+              }, entry.path)
+            )
+          ]
+        }),
+        jsxs(DialogFooter, {
+          children: root
+            ? [jsx(Button, { onClick: () => onClose(), type: 'button', variant: 'secondary', children: 'Close' }, 'close')]
+            : [
+                jsx(Button, { disabled: !rows || naming !== null, onClick: () => setNaming(''), type: 'button', variant: 'ghost', children: 'New folder' }, 'new'),
+                jsx(Button, { onClick: () => onClose(), type: 'button', variant: 'ghost', children: 'Cancel' }, 'cancel'),
+                jsx(Button, { disabled: !rows, onClick: () => onClose(path), type: 'button', children: 'Choose this folder' }, 'choose')
+              ]
+        })
+      ]
+    })
+  })
+}
+
 /** The chat has no stored row until its first message lands, so send first and open second. */
 async function startChat(project, { choice, files, text }) {
   const profile = profileNow()
@@ -599,7 +773,7 @@ const Dim = ({ children }) => jsx('div', { className: 'ht-dim', style: { padding
 function useProjects() {
   const profile = useValue(host.state.profile) || 'default'
   const ready = useValue(host.state.gateway) === 'open'
-  const list = useQuery({ enabled: ready, queryFn: () => listProjects(profile), queryKey: [ID, 'list', profile] })
+  const list = useQuery({ enabled: ready, queryFn: () => listProjects(profile), queryKey: [ID, 'list', profile], refetchInterval: 15_000 })
   const tree = useQuery({ enabled: ready, queryFn: () => projectTree(profile), queryKey: [ID, 'tree', profile], refetchInterval: 30_000 })
 
   return { error: list.error, loading: list.isLoading || !ready, profile, projects: list.data ?? [], tree: new Map((tree.data ?? []).map(node => [node.id, node])) }
@@ -610,10 +784,11 @@ function ProjectForm({ onClose, project }) {
   const [description, setDescription] = useState(project?.description ?? '')
   const [folder, setFolder] = useState('')
   const [saving, setSaving] = useState(false)
+  const [pickFolder, folderDialog] = useFolderPicker()
   const ready = name.trim() && (project || folder) && !saving
 
   const pick = async () => {
-    const [path] = await window.hermesDesktop.selectPaths({ directories: true, title: 'Choose the project folder' })
+    const path = await pickFolder({ title: 'Choose the project folder' })
 
     if (path) {
       setFolder(path)
@@ -648,10 +823,11 @@ function ProjectForm({ onClose, project }) {
     }
   }
 
-  return jsx(Dialog, {
+  return jsxs(Dialog, {
     onOpenChange: open => !open && onClose(),
     open: true,
-    children: jsx(DialogContent, {
+    children: [jsx(DialogContent, {
+      className: folderDialog ? 'opacity-0' : undefined, // or it shows through the folder window
       children: jsxs('form', {
         className: 'ht-form',
         onSubmit: save,
@@ -679,7 +855,7 @@ function ProjectForm({ onClose, project }) {
           })
         ]
       })
-    })
+    }, 'form'), folderDialog]
   })
 }
 
@@ -706,7 +882,7 @@ function InstructionsDialog({ onClose, project }) {
     setSaving(true)
 
     try {
-      await window.hermesDesktop.writeTextFile(`${root}/${file.name}`, text.endsWith('\n') || !text ? text : `${text}\n`)
+      await saveText(`${root}/${file.name}`, text.endsWith('\n') || !text ? text : `${text}\n`)
       await refresh()
       onClose()
     } catch (error) {
@@ -789,6 +965,7 @@ function ProjectComposer({ project }) {
   const [files, setFiles] = useState([])
   const [choice, setChoice] = useState(NO_CHOICE)
   const [sending, setSending] = useState(false)
+  const [pickFolder, folderDialog] = useFolderPicker()
   const ready = Boolean(text.trim() || files.length) && !sending
 
   const mic = useSurfaceDictation({
@@ -806,7 +983,7 @@ function ProjectComposer({ project }) {
 
   const addFolder = async () => {
     try {
-      const [path] = await window.hermesDesktop.selectPaths({ directories: true, title: `Add a folder to ${project.name}` })
+      const path = await pickFolder({ title: `Add a folder to ${project.name}` })
 
       if (path) {
         await host.request('projects.add_folder', { id: project.id, path, profile })
@@ -890,7 +1067,8 @@ function ProjectComposer({ project }) {
           jsxs('button', { onClick: addFolder, title: (project.folders ?? []).map(folder => folder.path).join('\n'), type: 'button', children: ['Add folder', jsx(Icon, { name: 'chevron', size: 14 })] }),
           jsx(ModelPicker, { choice, onChange: setChoice })
         ]
-      })
+      }),
+      folderDialog
     ]
   })
 }
@@ -995,7 +1173,7 @@ function ProjectDetail({ id, tab }) {
                       children: [
                         jsx(Icon, { name: 'files' }),
                         jsx('span', { className: 'ht-title', title: root, children: 'Files' }),
-                        jsx('button', { 'aria-label': 'Open project folder', className: 'ht-link', disabled: !root, onClick: () => window.hermesDesktop.openDir(root), type: 'button', children: 'Open' })
+                        jsx('button', { 'aria-label': 'Open project folder', className: 'ht-link', disabled: !root, onClick: () => inBrowser() ? setDialog('files') : window.hermesDesktop.openDir(root), type: 'button', children: 'Open' })
                       ]
                     })
                   ]
@@ -1006,7 +1184,8 @@ function ProjectDetail({ id, tab }) {
         })
       }),
       dialog === 'edit' && jsx(ProjectForm, { onClose: () => setDialog(null), project }),
-      dialog === 'instructions' && jsx(InstructionsDialog, { onClose: () => setDialog(null), project })
+      dialog === 'instructions' && jsx(InstructionsDialog, { onClose: () => setDialog(null), project }),
+      dialog === 'files' && jsx(FolderDialog, { onClose: () => setDialog(null), root, title: 'Files' })
     ]
   })
 }

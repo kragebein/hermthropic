@@ -27,7 +27,7 @@ Then switch it on in Hermes Desktop under **Capabilities > Plugins**. It selects
 
 **Use the classic layout for the full look.** In Hermes' redesigned layout you get the palette and the Projects page only.
 
-**In the browser:** the look also works in the official Hermes Webapp (tested in Chrome on Linux). Choosing or opening folders and saving project instructions from the Projects page need the desktop app for now. To make a project in the browser, use Hermes' own **New project** button in the sidebar.
+**In the browser:** it also works in the official Hermes Webapp (tested in Chrome on Linux). A web page can't open your file manager, so **Open** on a project lists its files there instead, and clicking one downloads it.
 
 Needs Hermes 1.0.3 or newer. Built and tested on Linux with Hermes 1.1.0; macOS and Windows are untested.
 
@@ -35,7 +35,7 @@ Needs Hermes 1.0.3 or newer. Built and tested on Linux with Hermes 1.1.0; macOS 
 
 - It restyles Hermes' own sidebar, tabs, message box and chat with CSS that targets the app's internal markup. A Hermes update can break parts of the look.
 - It handles clicks on its own Search and More rows, and on the project name it adds to a chat's tab.
-- On a project page, **Instructions** reads and writes that project's instruction file (such as `AGENTS.md`), and **Attach**, **Add folder** and **Files** use Hermes' file picker and folder opener.
+- On a project page, **Instructions** reads and writes that project's instruction file (such as `AGENTS.md`), and **Attach**, **Add folder** and **Files** use Hermes' file picker and folder opener. In the browser, the plugin shows its own folder window, which can also make a new folder, and reads and saves through your Hermes server.
 - It creates, edits and archives Hermes projects, and starts chats in them, only when you ask it to.
 - Pins, sort order and your name stay in the plugin's own storage. It makes no network requests of its own.
 
