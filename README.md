@@ -1,6 +1,16 @@
 # Hermthropic
 
-A calm, Claude-inspired look and layout for Hermes Desktop.
+A layout switcher for Hermes Desktop, forked from [Nevermore’s Hermthropic](https://github.com/nevermore131315/hermthropic). The original Claude-inspired design remains the default. The screenshots below show that original design.
+
+Choose **Settings → Plugins → Hermthropic → Layout skin** or use Hermes’ native theme picker. All three share Projects, pins and the same chat sessions. Light and dark mode are independent of layout.
+
+| Skin | Classic workspace |
+| --- | --- |
+| Hermthropic | Original serif conversation, centered greeting and 680px reading column |
+| Studio | Adaptive navigation tiles, 880px column, left-aligned greeting and rounded composer |
+| Slate | Compact list, 1120px column, striped full-width prompts and native dock |
+
+These are skins, not replacements for the application shell. **Use Classic for layout changes.** The redesigned interface gets the color palettes and Projects, not the Classic layout rules.
 
 Unofficial. Not affiliated with, endorsed by or sponsored by Anthropic or Nous Research. It contains no Anthropic fonts, icons or code.
 
@@ -17,19 +27,22 @@ Unofficial. Not affiliated with, endorsed by or sponsored by Anthropic or Nous R
 - A **Projects** page, and a page for each project with its own message box, chats, instructions and files. Ctrl-click opens a project in its own tab.
 - A greeting on new chats. Add your name in Settings > Plugins > Hermthropic.
 
-## Install
+## Install the experimental fork
+
+This branch shares the upstream plugin ID. Do not install both copies together. The default branch may still contain only the upstream design. Review the feature branch and pin its full commit SHA:
 
 ```bash
-hermes plugins install nevermore131315/hermthropic --enable
+ref=$(git ls-remote https://github.com/kragebein/hermthropic.git refs/heads/feature/layout-skins | cut -f1)
+[ "${#ref}" -eq 40 ] && hermes plugins install kragebein/hermthropic --ref "$ref" --enable
 ```
 
 Then switch it on in Hermes Desktop under **Capabilities > Plugins**. It selects its own theme the first time it runs. To go back, switch it off there.
 
 **Use the classic layout for the full look.** In Hermes' redesigned layout you get the palette and the Projects page only.
 
-**In the browser:** it also works in the official Hermes Webapp (tested in Chrome on Linux). A web page can't open your file manager, so **Open** on a project lists its files there instead, and clicking one downloads it.
+**In the browser:** upstream supports the official Hermes Webapp. A web page can't open your file manager, so **Open** on a project lists its files there instead, and clicking one downloads it.
 
-Needs Hermes 1.0.3 or newer. Built and tested on Linux with Hermes 1.1.0; macOS and Windows are untested.
+Upstream targets Hermes 1.0.3+. This fork targets the Hermes 1.1.1 Desktop SDK. The picker and styles have an isolated Chromium test; live Desktop and Webapp testing is still required.
 
 ## What it touches
 
@@ -46,6 +59,10 @@ Needs Hermes 1.0.3 or newer. Built and tested on Linux with Hermes 1.1.0; macOS 
 ## Development
 
 The plugin is one file, `desktop/plugin.js`. After changing anything in `fonts/`, run `node tools/embed-fonts.mjs`.
+
+Add a skin factory to `skins()` with a unique name and its own layout CSS. Do not modify `theme()` or append styles to the original layout. Hermes owns selection and persistence. Keep Classic-only rules out of the redesigned shell.
+
+Run `hermes plugins validate .` and `node tools/test-skins.mjs` (development dependencies: `playwright-core`, Chromium, `react@19`, `react-dom@19`, `esbuild`; set `CHROME` to the executable and `TEST_DEPS` to the directory containing `node_modules`). The browser test mounts the real settings component against a small SDK fixture. It does not exercise a live gateway. Before releasing, verify switching with a draft in progress, plugin disable/re-enable, restart persistence, narrow sidebars, project navigation and approval prompts in both shells.
 
 ## Licence
 

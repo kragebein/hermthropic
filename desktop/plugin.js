@@ -34,13 +34,14 @@ import {
   THEMES_AREA,
   useQuery,
   useSurfaceDictation,
+  useTheme,
   useValue
 } from '@hermes/plugin-sdk'
 import { useEffect, useRef, useState } from 'react'
 import { jsx, jsxs } from 'react/jsx-runtime'
 
 const ID = 'hermthropic'
-const VERSION = '0.2.0'
+const VERSION = '0.3.0'
 const PROJECTS_PATH = '/projects'
 const PAGE = 25
 
@@ -345,6 +346,97 @@ const theme = () => ({
   typography: { fontSans: SANS, fontMono: MONO, baseSize: '16px', lineHeight: '1.6', letterSpacing: '0' },
   customCSS: isClassic() ? paletteCSS + layoutCSS : paletteCSS
 })
+
+// Each entry is a complete native skin. Never concatenate the original layout
+// with a second layout: its hidden rows and composer rules would leak through.
+const workspaceBase = `
+${SB} [data-slot='sidebar-content'] { padding-inline: 8px; }
+${SB} [data-sidebar='menu-button'] { border-radius: 6px; font-size: 13px; min-height: 32px; }
+${SB} [data-slot='panel-label'] { letter-spacing: .07em; text-transform: uppercase; font-size: 11px; }
+html[data-ht-less] ${SB} li:has([data-tour='sidebar-nav-${ID}:more']) ~ li { display: none; }
+html[data-ht-crumb] [data-pane-tab-id='workspace'] [data-slot='pane-tab-label']::before {
+  content: var(--ht-crumb); font: 14px ${SANS}; white-space: pre; flex: none;
+}
+[data-slot='aui_thread-content']${NOT_HUD} { max-width: var(--composer-width) !important; margin-inline: auto; }
+html [data-slot='composer-surface']${NOT_HUD} {
+  background: var(--ht-composer) !important; border: 1px solid var(--ht-composer-line) !important;
+}
+html [data-slot='composer-surface']${NOT_HUD}:focus-within { border-color: var(--ht-mark) !important; }
+[data-slot='pane-tab'][data-active='true'] { box-shadow: inset 0 -2px var(--ht-mark); }
+${REPLY} { font-family: ${SANS}; }
+${REPLY} :is(p, li, blockquote) { font-size: 15px; line-height: 1.6; }
+`
+
+const studioLayout = `
+:root { --composer-width: 880px !important; --turn-block-gap: 1.4rem; }
+${SB} [data-slot='sidebar-menu']:has([data-tour='sidebar-nav-new-session']) {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr)); gap: 4px;
+}
+${SB} [data-sidebar='menu-button']:has([data-tour^='sidebar-nav-']) {
+  height: auto; min-height: 52px; display: flex; flex-direction: column; justify-content: center;
+  padding: 6px; gap: 3px; font-size: 12px; background: var(--ui-bg-editor);
+}
+${SB} [data-sidebar='menu-button'] [data-slot='kbd-group'] { display: none; }
+${SB} [data-sidebar='menu-button']:is(:hover, [data-active='true']) { background: var(--ui-row-active-background); }
+${SB} [data-sidebar='menu-button'] > .codicon { color: var(--ht-mark); }
+${SB} [data-tour^='sidebar-nav-'] { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+html [data-slot='composer-surface']${NOT_HUD} { border-radius: 16px; box-shadow: 0 4px 16px #0001; }
+.composer-human-message${NOT_HUD} { border-radius: 16px 16px 4px 16px; padding: 12px 16px; }
+${EMPTY_CHAT} [data-slot='aui_intro'] { display: none; }
+${EMPTY_CHAT} ${DOCK} { top: 46%; bottom: auto; }
+${EMPTY_CHAT} [data-slot='composer-bounds']::before {
+  content: var(--ht-greeting); position: absolute; bottom: calc(100% + 14px); left: 16px;
+  font: 600 clamp(20px, 3vw, 30px)/1.25 ${SANS}; letter-spacing: -.035em; pointer-events: none;
+}
+`
+
+const slateLayout = `
+:root { --composer-width: 1120px !important; --turn-block-gap: .8rem; --paragraph-gap: .5rem; }
+${SB} [data-sidebar='menu-button'] { height: 30px; min-height: 30px; border-radius: 3px; }
+${SB} [data-slot='sidebar-menu'] { gap: 0; padding-bottom: 8px; border-bottom: 1px solid var(--ui-stroke-primary); }
+[data-slot='pane-tab-label'], ${SB} [data-slot='panel-label'] { font: 12px ${MONO}; }
+[data-slot='aui_user-message-root'] [data-slot='aui_user-bubble-actions'] {
+  width: 100%; max-width: 100%; margin-inline: 0 auto; align-self: flex-start;
+}
+.composer-human-message${NOT_HUD} {
+  width: 100%; background: var(--ui-chat-bubble-background); padding: 8px 12px;
+  border-radius: 0; border-inline-start: 3px solid var(--ht-mark);
+}
+${REPLY} :is(p, li, blockquote) { font-size: 14px; line-height: 1.5; }
+html [data-slot='composer-surface']${NOT_HUD} { border-radius: 4px; box-shadow: none; }
+[data-slot='code-card'] { border-radius: 4px; }
+`
+
+function workspaceSkin(key, label, description, layout, day, night) {
+  const colors = (base, [background, sidebarBackground, card, ring, userBubble]) => ({
+    ...base, background, sidebarBackground, card, popover: card, ring, midground: ring, userBubble
+  })
+  const paint = c => surfaces({
+    page: c.background, sidebar: c.sidebarBackground, card: c.card, popover: c.popover,
+    composer: c.card, composerLine: c.composerRing, bubble: c.userBubble,
+    text: c.foreground, dim: c.mutedForeground, faint: c.mutedForeground,
+    line: c.border, hair: c.border, hover: c.border, active: c.userBubble,
+    solid: c.ring, onSolid: c.midgroundForeground, shadow: '0 6px 22px #0002'
+  }) + ` --ht-mark: ${c.ring};`
+  const normal = colors(light, day)
+  const dim = colors(dark, night)
+  return {
+    name: `${ID}-${key}`, label, description, colors: normal, darkColors: dim,
+    typography: { fontSans: SANS, fontMono: MONO, baseSize: '15px', lineHeight: '1.5', letterSpacing: '0' },
+    customCSS: `:root {${paint(normal)}} html.dark {${paint(dim)}}` + (isClassic() ? workspaceBase + layout : '')
+  }
+}
+
+// Palette order: canvas, navigation, elevated surface, accent, user turn.
+const skins = () => [
+  theme(),
+  workspaceSkin('studio', 'Hermthropic · Studio', 'Tiled navigation, floating composer and a roomy reading column', studioLayout,
+    ['#f8f8fc', '#efeff7', '#ffffff', '#6049ad', '#e9e5fa'],
+    ['#17181c', '#121316', '#22232b', '#bdaeff', '#353047']),
+  workspaceSkin('slate', 'Hermthropic · Slate', 'Compact navigation, full-width prompts and a bottom dock', slateLayout,
+    ['#f6fbfa', '#e6f1f0', '#ffffff', '#126653', '#d9eee9'],
+    ['#0c1417', '#101d20', '#142327', '#78dfbe', '#173833'])
+]
 
 // ── Projects pages: own stylesheet, so they work under any theme ─────────────
 
@@ -1315,11 +1407,30 @@ const ROWS = ['new-session', nav('search'), nav('projects'), 'artifacts', 'cron'
 const FiledMark = ({ sessionId }) => (useValue($filed).has(sessionId) ? jsx('span', { 'data-ht-filed': '', hidden: true }) : null)
 
 function SettingsPage() {
+  const { themeName, setTheme } = useTheme()
+  const choices = skins()
+  return jsxs('div', { children: [
+    jsx(ListRow, {
+      title: 'Layout skin',
+      description: 'Classic applies full layouts. The redesigned interface uses palettes only.',
+      action: jsx('select', {
+        'aria-label': 'Layout skin', value: choices.some(s => s.name === themeName) ? themeName : '',
+        style: { background: 'var(--ui-bg-editor)', color: 'var(--ui-text-primary)', padding: 6, borderRadius: 6 },
+        onChange: event => setTheme(event.target.value),
+        children: [jsx('option', { value: '', disabled: true, children: 'Choose a skin' }, 'other'),
+          ...choices.map(s => jsx('option', { value: s.name, children: s.label }, s.name))]
+      })
+    }),
+    jsx(GreetingSettings, {})
+  ] })
+}
+
+function GreetingSettings() {
   const name = useValue($name)
 
   return jsx(ListRow, {
     action: jsx(Input, { 'aria-label': 'Your name', onChange: e => ($name.set(e.target.value), store.set('name', e.target.value.trim())), placeholder: 'Leave empty for none', value: name }),
-    description: 'Shown in the greeting on a new chat.',
+    description: 'Shown on new chats in Classic with Hermthropic or Studio.',
     title: 'Your name'
   })
 }
@@ -1337,7 +1448,7 @@ export default {
   id: ID,
   name: 'Hermthropic',
   version: VERSION,
-  description: 'A calm, Claude-inspired look and layout for Hermes: flat palette, serif replies, a short sidebar, and a Projects page with a page for each project. Unofficial.',
+  description: 'Switch between original Hermthropic, Studio and Slate layouts with shared Projects. Unofficial.',
   register(ctx) {
     store = ctx.storage
     $pins.set(store.get('pins', []))
@@ -1361,7 +1472,7 @@ export default {
     ctx.register({ area: SIDEBAR_NAV_AREA, data: { codicon: 'archive', label: 'Projects', path: PROJECTS_PATH }, id: 'projects' })
     const applyLayout = () => {
       extras()
-      ctx.register({ area: THEMES_AREA, data: theme(), id: ID })
+      for (const data of skins()) ctx.register({ area: THEMES_AREA, data, id: data.name })
       extras = isClassic()
         ? ctx.registerMany([
             { area: SIDEBAR_NAV_AREA, data: { codicon: 'search', label: 'Search', path: '/hermthropic-search' }, id: 'search' },
@@ -1435,10 +1546,15 @@ export default {
         openProject(crumb.id)
       }
     }, true)
-    ctx.onDispose(() => root.removeAttribute('data-ht-crumb'))
+    ctx.onDispose(() => {
+      root.removeAttribute('data-ht-crumb')
+      root.style.removeProperty('--ht-crumb')
+    })
 
     // Greeting
     const greet = () => document.documentElement.style.setProperty('--ht-greeting', JSON.stringify(greeting($name.get().trim())))
+    greet()
+    root.toggleAttribute('data-ht-home', !host.state.focusedStoredSessionId.get())
     ctx.onDispose($name.subscribe(greet))
     ctx.setInterval(greet, 60_000)
     ctx.onDispose(() => document.documentElement.style.removeProperty('--ht-greeting'))
